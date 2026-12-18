@@ -21,16 +21,18 @@ class RealisasiController extends Controller
 
         $petakSelectedId = (int) $request->query('petak', $rph->petak->first()?->id_petak);
         $petakSelected = $rph->petak->firstWhere('id_petak', $petakSelectedId);
-        $latestPetakStatus = $petakSelected?->realisasi->sortByDesc('tanggal_update')->first();
+        $latestPetakStatus = $petakSelected?->realisasi->sortByDesc('versi_input')->first();
 
-        $target = Target::where('level_target', 'RPH')->where('id_rph', $rph->id_rph)
+        $target = Target::where('level_target', 'BKPH')->where('id_bkph', $rph->id_bkph)
             ->where('periode_bulan', now()->month)->where('periode_tahun', now()->year)->first();
 
-        $statusTerakhir = Realisasi::with('petak')
+        $riwayatTerbaru = Realisasi::with('petak')
             ->whereIn('id_petak', $rph->petak->pluck('id_petak'))
             ->where('id_user', $user->id_user)
             ->orderByDesc('tanggal_update')
-            ->limit(5)
+            ->orderByDesc('versi_input')
+            ->orderByDesc('id_realisasi')
+            ->limit(10)
             ->get();
 
         $petakList = $rph->petak()->orderBy('kode_petak')->get();
@@ -42,7 +44,7 @@ class RealisasiController extends Controller
             'petakSelected' => $petakSelected,
             'latestPetakStatus' => $latestPetakStatus,
             'targetPersen' => $target?->target_persen ?? 70,
-            'statusTerakhir' => $statusTerakhir,
+            'riwayatTerbaru' => $riwayatTerbaru,
         ]);
     }
 
@@ -67,14 +69,39 @@ class RealisasiController extends Controller
 
         $versiSebelumnya = Realisasi::where('id_petak', $petak->id_petak)->orderByDesc('versi_input')->first();
 
+        // Baseline = baris TERAKHIR yang tersimpan di database untuk petak ini.
+        // Input di form adalah TAMBAHAN pohon sejak update terakhir, sistem yang menjumlahkan.
+        // Tidak perlu migrasi data lama — baseline selalu ambil dari baris terakhir apa pun nilainya.
+        $totalSebelumnya = $versiSebelumnya->jumlah_pohon_realisasi ?? 0;
+        $totalPohon = $petak->total_pohon ?? 0;
+
+        // Aturan 1: kalau petak ini sudah tercatat 100% realisasi, tolak input baru
+        if ($totalPohon > 0 && $totalSebelumnya >= $totalPohon) {
+            return back()->withInput()->withErrors([
+                'jumlah_pohon_realisasi' => "Petak {$petak->kode_petak} sudah mencapai 100% realisasi ({$totalSebelumnya}/{$totalPohon} pohon). Tidak bisa menambah input baru untuk petak ini.",
+            ]);
+        }
+
+        // Total baru = baseline (baris terakhir) + tambahan yang diinput sekarang
+        $totalBaru = $totalSebelumnya + $data['jumlah_pohon_realisasi'];
+
+        // Aturan 2: total setelah ditambah tidak boleh melebihi rencana pohon petak ini
+        if ($totalPohon > 0 && $totalBaru > $totalPohon) {
+            $sisaKuota = $totalPohon - $totalSebelumnya;
+            return back()->withInput()->withErrors([
+                'jumlah_pohon_realisasi' => "Tambahan {$data['jumlah_pohon_realisasi']} pohon akan membuat total realisasi jadi {$totalBaru}, melebihi rencana ({$totalPohon} pohon). Sisa kuota yang masih bisa ditambahkan: {$sisaKuota} pohon.",
+            ]);
+        }
+
         $path = $request->file('foto')->store('dokumentasi-foto', 'public');
 
         $realisasi = Realisasi::create([
             'id_petak' => $petak->id_petak,
             'id_mandor' => $data['id_mandor'] ?? null,
             'id_user' => $user->id_user,
-            'jumlah_pohon_realisasi' => $data['jumlah_pohon_realisasi'],
-            'total_pohon_petak' => $petak->total_pohon ?? $data['jumlah_pohon_realisasi'],
+            // Disimpan sebagai hasil PENJUMLAHAN (baseline dari baris terakhir + tambahan yang diinput).
+            'jumlah_pohon_realisasi' => $totalBaru,
+            'total_pohon_petak' => $totalPohon ?: $totalBaru,
             'tanggal_update' => $data['tanggal_update'],
             'catatan_lapangan' => $data['catatan_lapangan'] ?? null,
             'status_validasi' => 'Valid',

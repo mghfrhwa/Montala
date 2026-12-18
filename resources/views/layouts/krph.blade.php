@@ -7,6 +7,52 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ asset('css/sitalang.css') }}">
+<style>
+  /* ===== Account dropdown (Ubah Password / Logout) ===== */
+  .sidebar-foot{position:relative;}
+  .account-menu{
+    display:none;position:absolute;bottom:calc(100% + 10px);left:0;right:0;
+    background:#f3efe4;border:1px solid #e4dfd0;border-radius:16px;
+    box-shadow:0 20px 45px rgba(20,30,24,.28);overflow:hidden;z-index:20;
+    padding-top:6px;
+  }
+  .account-menu.open{display:block;}
+  .account-menu button, .account-menu a{
+    display:flex;align-items:center;gap:12px;width:100%;padding:12px 18px;border:none;background:none;
+    text-align:left;font-family:'Inter',sans-serif;font-size:14.5px;font-weight:600;color:#1e2a24;
+    cursor:pointer;text-decoration:none;transition:background .15s ease;
+  }
+  .account-menu .menu-icon{
+    width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  }
+  .account-menu .menu-icon svg{width:15px;height:15px;}
+  .account-menu .icon-password{background:rgba(201,150,46,.16);color:#b0812a;}
+  .account-menu .icon-logout{background:rgba(161,61,48,.13);color:#a13d30;}
+  .account-menu button:hover, .account-menu a:hover{background:#fff;}
+  .account-menu .logout-item{color:#a13d30;border-top:1px solid #e4dfd0;margin-top:4px;padding-top:13px;}
+
+  /* Modal Ubah Password */
+  .pw-modal-overlay{
+    display:none;position:fixed;inset:0;background:rgba(20,30,24,.55);z-index:1000;
+    align-items:flex-start;justify-content:center;padding:48px 20px;overflow-y:auto;
+  }
+  .pw-modal-overlay.open{display:flex;}
+  .pw-modal{background:#fff;border-radius:16px;max-width:420px;width:100%;padding:28px;
+    box-shadow:0 20px 60px rgba(0,0,0,.25);position:relative;}
+  .pw-modal h3{font-family:'Space Grotesk',sans-serif;margin:0 0 4px;font-size:20px;}
+  .pw-modal .sub{color:#5c6b62;font-size:13px;margin:0 0 18px;}
+  .pw-modal .field{margin-bottom:14px;}
+  .pw-modal .field label{display:block;font-size:13px;font-weight:600;margin-bottom:5px;}
+  .pw-modal .field input[type=password]{
+    width:100%;border:1px solid #e4dfd0;border-radius:8px;padding:9px 12px;font-size:14px;
+    background:#f3efe4;box-sizing:border-box;
+  }
+  .pw-modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px;}
+  .pw-btn-cancel{background:none;border:1px solid #e4dfd0;border-radius:8px;padding:10px 18px;cursor:pointer;font-size:14px;}
+  .pw-btn-save{background:#c9962e;color:#fff;border:none;border-radius:8px;padding:10px 20px;font-weight:600;cursor:pointer;font-size:14px;}
+  .pw-btn-save:hover{background:#b0812a;}
+  .pw-close-x{position:absolute;top:14px;right:16px;border:none;background:none;font-size:18px;cursor:pointer;color:#8a8f86;}
+</style>
 @stack('styles')
 </head>
 <body>
@@ -18,7 +64,7 @@
         <p class="nav-label">Kerja lapangan</p>
         <a href="{{ route('krph.progres') }}" class="nav-item {{ request()->routeIs('krph.progres') ? 'active' : '' }}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-          Progres wilayah saya
+          Dashboard
         </a>
         <a href="{{ route('krph.input') }}" class="nav-item {{ request()->routeIs('krph.input') || request()->routeIs('krph.input.store') ? 'active' : '' }}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>
@@ -29,14 +75,34 @@
           Riwayat input
         </a>
       </div>
+
       <div class="sidebar-foot">
-        <form method="POST" action="{{ route('logout') }}">
-          @csrf
-          <div class="user-chip" style="cursor:pointer;" onclick="this.closest('form').submit()">
-            <div class="av">{{ strtoupper(substr(auth()->user()->nama ?? 'KR', 0, 2)) }}</div>
-            <div class="info"><p>{{ auth()->user()->nama }}</p><span>{{ optional(auth()->user()->rph)->nama_rph }} · {{ optional(optional(auth()->user()->rph)->bkph)->nama_bkph }} · klik untuk keluar</span></div>
+        <!-- Dropdown akun: Ubah Password & Logout -->
+        <div class="account-menu" id="accountMenu">
+          <button type="button" onclick="openChangePassword()">
+            <span class="menu-icon icon-password">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </span>
+            Ubah Password
+          </button>
+          <form method="POST" action="{{ route('logout') }}">
+            @csrf
+            <button type="submit" class="logout-item">
+              <span class="menu-icon icon-logout">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              </span>
+              Logout
+            </button>
+          </form>
+        </div>
+
+        <div class="user-chip" style="cursor:pointer;" onclick="toggleAccountMenu()">
+          <div class="av">{{ strtoupper(substr(auth()->user()->nama ?? 'KR', 0, 2)) }}</div>
+          <div class="info">
+            <p>{{ auth()->user()->nama }}</p>
+            <span>{{ optional(auth()->user()->rph)->nama_rph }} · {{ optional(optional(auth()->user()->rph)->bkph)->nama_bkph }} · klik untuk opsi</span>
           </div>
-        </form>
+        </div>
       </div>
     </aside>
 
@@ -51,6 +117,79 @@
     </main>
   </div>
 </section>
+
+<!-- Modal: Ubah Password (akun sendiri) -->
+<div class="pw-modal-overlay" id="modal-password">
+  <div class="pw-modal">
+    <button type="button" class="pw-close-x" onclick="closeModal('modal-password')">✕</button>
+    <h3>Ubah Password</h3>
+    <p class="sub">Perbarui password akun Anda sendiri.</p>
+    <form method="POST" action="{{ route('password.update') }}">
+      @csrf
+      @method('PUT')
+      <div class="field">
+        <label for="p_current">Password saat ini</label>
+        <input type="password" id="p_current" name="current_password">
+      </div>
+      <div class="field">
+        <label for="p_new">Password baru</label>
+        <input type="password" id="p_new" name="password">
+      </div>
+      <div class="field">
+        <label for="p_confirm">Konfirmasi password baru</label>
+        <input type="password" id="p_confirm" name="password_confirmation">
+      </div>
+      <div class="pw-modal-actions">
+        <button type="button" class="pw-btn-cancel" onclick="closeModal('modal-password')">Batal</button>
+        <button type="submit" class="pw-btn-save">Simpan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  function toggleAccountMenu(forceState){
+    const menu = document.getElementById('accountMenu');
+    if (typeof forceState === 'boolean') {
+      menu.classList.toggle('open', forceState);
+    } else {
+      menu.classList.toggle('open');
+    }
+  }
+
+  function openChangePassword(){
+    toggleAccountMenu(false);
+    document.getElementById('modal-password').classList.add('open');
+  }
+
+  function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+
+  document.addEventListener('click', function(e){
+    const footer = document.querySelector('.sidebar-foot');
+    if (footer && !footer.contains(e.target)) {
+      document.getElementById('accountMenu').classList.remove('open');
+    }
+  });
+
+  document.querySelectorAll('.pw-modal-overlay').forEach(function(overlay){
+    overlay.addEventListener('click', function(e){
+      if (e.target === overlay) overlay.classList.remove('open');
+    });
+  });
+
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape'){
+      document.querySelectorAll('.pw-modal-overlay.open').forEach(o => o.classList.remove('open'));
+      document.getElementById('accountMenu').classList.remove('open');
+    }
+  });
+
+  @if ($errors->has('current_password') || ($errors->any() && old('current_password') !== null))
+    document.addEventListener('DOMContentLoaded', function(){
+      document.getElementById('modal-password').classList.add('open');
+    });
+  @endif
+</script>
 @stack('scripts')
 </body>
 </html>

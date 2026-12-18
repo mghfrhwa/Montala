@@ -3,92 +3,59 @@
 namespace App\Http\Controllers\Kph;
 
 use App\Http\Controllers\Controller;
-use App\Models\Bkph;
-use App\Models\Realisasi;
 use App\Models\Rph;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ExportController extends Controller
 {
-    public function index()
-    {
-        $aktivitasTerbaru = Realisasi::with(['petak.rph.bkph', 'user', 'dokumentasiFoto'])
-            ->orderByDesc('tanggal_update')
-            ->orderByDesc('id_realisasi')
-            ->limit(10)
-            ->get();
-
-        return view('kph.export', [
-            'aktivitasTerbaru' => $aktivitasTerbaru,
-            'bkphList' => Bkph::orderBy('nama_bkph')->get(),
-            'rphList' => Rph::orderBy('nama_rph')->get(),
-        ]);
-    }
-
     /**
-     * Unduh laporan sebagai CSV (dibuka native oleh Excel).
-     * Catatan: untuk file .xlsx asli dengan styling, tambahkan package
-     * "maatwebsite/excel" lalu ganti implementasi ini dengan sebuah
-     * FromCollection/Export class — struktur data di bawah sudah siap dipakai.
+     * Ekspor progres realisasi per petak (untuk 1 RPH) ke CSV.
+     * KPH  : bebas ekspor RPH manapun.
+     * KRPH : hanya boleh ekspor RPH miliknya sendiri.
      */
     public function unduh(Request $request): StreamedResponse
     {
-        $data = $request->validate([
-            'level' => ['nullable', 'string'],
-            'id_bkph' => ['nullable', 'integer'],
-            'id_rph' => ['nullable', 'integer'],
-            'dari' => ['nullable', 'date'],
-            'sampai' => ['nullable', 'date'],
-            'status' => ['nullable', 'string'],
+        $request->validate([
+            'id_rph' => ['required', 'exists:rph,id_rph'],
         ]);
 
-        $query = Realisasi::with(['petak.rph.bkph', 'user'])->valid();
+        $user = $request->user();
+        $idRph = (int) $request->query('id_rph');
 
-        if (! empty($data['id_bkph'])) {
-            $query->whereHas('petak.rph', fn ($q) => $q->where('id_bkph', $data['id_bkph']));
-        }
-        if (! empty($data['id_rph'])) {
-            $query->whereHas('petak', fn ($q) => $q->where('id_rph', $data['id_rph']));
-        }
-        if (! empty($data['dari'])) {
-            $query->whereDate('tanggal_update', '>=', $data['dari']);
-        }
-        if (! empty($data['sampai'])) {
-            $query->whereDate('tanggal_update', '<=', $data['sampai']);
-        }
-        if (! empty($data['status'])) {
-            $query->where(function ($q) use ($data) {
-                match ($data['status']) {
-                    'selesai' => $q->where('persentase_capaian', '>=', 80),
-                    'berjalan' => $q->whereBetween('persentase_capaian', [40, 79.99]),
-                    'belum' => $q->where('persentase_capaian', '<', 40),
-                    default => null,
-                };
-            });
+        // KRPH hanya boleh export RPH miliknya sendiri, cegah akses via ubah parameter URL
+        if ($user->isKrph()) {
+            abort_unless($user->id_rph === $idRph, 403, 'Anda hanya dapat mengekspor data RPH Anda sendiri.');
         }
 
-        $rows = $query->orderByDesc('tanggal_update')->get();
+        $rph = Rph::with('petak.realisasi')->findOrFail($idRph);
 
-        $filename = 'laporan-sitalang-'.now()->format('Ymd-His').'.csv';
+        $filename = 'realisasi-' . str($rph->kode_rph)->slug() . '-' . now()->format('Ymd_His') . '.csv';
 
-        return response()->streamDownload(function () use ($rows) {
+        return response()->streamDownload(function () use ($rph) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Tanggal', 'BKPH', 'RPH', 'Petak', 'Target Pohon', 'Realisasi Pohon', 'Capaian (%)', 'Status', 'Diinput Oleh']);
-            foreach ($rows as $r) {
+
+            fputcsv($out, [
+                'Kode Petak', 'Total Pohon Rencana', 'Realisasi Terakhir (Pohon)',
+                'Persentase Capaian', 'Status Validasi', 'Tanggal Update',
+            ]);
+
+            foreach ($rph->petak as $petak) {
+                $latest = $petak->realisasi->sortByDesc('tanggal_update')->first();
+
                 fputcsv($out, [
-                    optional($r->tanggal_update)->format('d-m-Y'),
-                    $r->petak?->rph?->bkph?->nama_bkph,
-                    $r->petak?->rph?->nama_rph,
-                    $r->petak?->kode_petak,
-                    $r->total_pohon_petak,
-                    $r->jumlah_pohon_realisasi,
-                    $r->persentase_capaian,
-                    $r->status_validasi,
-                    $r->user?->nama,
+                    $petak->kode_petak,
+                    $petak->total_pohon ?? 0,
+                    $latest?->jumlah_pohon_realisasi ?? 0,
+                    $latest ? $latest->persentase_capaian . '%' : '0%',
+                    $latest?->status_validasi ?? 'Belum diinput',
+                    $latest?->tanggal_update?->translatedFormat('d M Y') ?? '-',
                 ]);
             }
+
             fclose($out);
-        }, $filename, ['Content-Type' => 'text/csv']);
+        }, $filename, [
+            'Content-Type' => 'text/csv',
+        ]);
     }
 }

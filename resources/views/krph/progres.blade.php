@@ -4,12 +4,26 @@
   @php
     $dash = 2 * M_PI * 21;
     $offset = $dash - ($dash * min($realisasiPersen, 100) / 100);
+
+    // Cari nilai tertinggi (target atau realisasi) di seluruh petak,
+    // dipakai untuk menskalakan tinggi bar supaya nilai >100% tetap muat rapi
+    $maxVal = 100;
+    foreach ($petakRows as $row) {
+        $p = $row['latest'];
+        if ($p) {
+            $t = isset($p->target_persen) ? $p->target_persen : 100;
+            $r = $p->persentase_capaian;
+            $maxVal = max($maxVal, $t, $r);
+        }
+    }
+    // beri sedikit ruang lapang di atas bar tertinggi supaya label angka tidak mepet
+    $maxVal = $maxVal * 1.15;
   @endphp
   <div class="krph-hero">
     <div class="txt">
       <p class="eyebrow">Kerja lapangan · {{ $rph->nama_rph }}</p>
       <h1>Halo, {{ auth()->user()->nama }} 👋</h1>
-      <p>Ringkasan capaian petak yang menjadi tanggung jawab Anda. Ketuk kartu petak untuk melihat foto dokumentasi.</p>
+      <p>Ringkasan capaian petak yang menjadi tanggung jawab Anda.</p>
     </div>
     <div class="ring-wrap">
       <svg width="52" height="52" viewBox="0 0 52 52">
@@ -42,31 +56,143 @@
   </div>
 
   <div class="panel">
-    <div class="panel-head"><h3>Petak di {{ $rph->nama_rph }}</h3><span class="legend-chip">📷 = foto dokumentasi tersedia</span></div>
-    <div class="petak-row petak-row-v2">
-      @forelse ($petakRows as $row)
-        @php
-          $p = $row['latest'];
-          $persen = $p ? $p->persentase_capaian : 0;
-          $cls = $persen >= 80 ? 'high' : ($persen >= 40 ? 'mid' : 'low');
-        @endphp
-        @if ($p && $p->dokumentasiFoto->isNotEmpty())
-          <a href="{{ route('foto.show', $p->dokumentasiFoto->first()->id_foto) }}" class="petak petak-v2 {{ $cls }} clickable" style="text-decoration:none;">
-            <div class="fill" style="height:{{ max($persen,4) }}%"></div>
-            <span class="code">{{ $row['petak']->kode_petak }}</span>
-            <span class="pct">{{ $persen }}%</span>
-            <svg class="cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="4" y="7" width="16" height="12" rx="2"/><path d="M9 7l1.5-2h3L15 7"/><circle cx="12" cy="13" r="3"/></svg>
-          </a>
-        @else
-          <div class="petak petak-v2 {{ $cls }}">
-            <div class="fill" style="height:{{ max($persen,4) }}%"></div>
-            <span class="code">{{ $row['petak']->kode_petak }}</span>
-            <span class="pct">{{ $persen }}%</span>
+    <div class="panel-head"><h3>Petak di {{ $rph->nama_rph }}</h3></div>
+
+    <div class="bar-chart">
+      <div class="bar-chart-bars">
+        @forelse ($petakRows as $row)
+          @php
+            $p = $row['latest'];
+            $realisasi = $p ? $p->persentase_capaian : 0;
+            // Sesuaikan nama field ini dengan kolom target di model Anda
+            $target = $p && isset($p->target_persen) ? $p->target_persen : 100;
+
+            // Tinggi bar diskalakan relatif terhadap $maxVal, bukan langsung persen,
+            // supaya nilai di atas 100% tidak meluap keluar kotak
+            $targetHeight = max(($target / $maxVal) * 100, 2);
+            $realisasiHeight = max(($realisasi / $maxVal) * 100, 2);
+          @endphp
+
+          <div class="bar-group">
+            <div class="bar-pair">
+              <div class="bar-col">
+                <span class="bar-value target">{{ $target }}%</span>
+                <div class="bar-track">
+                  <div class="bar-fill target" style="height:{{ $targetHeight }}%"></div>
+                </div>
+              </div>
+              <div class="bar-col">
+                <span class="bar-value realisasi">{{ $realisasi }}%</span>
+                <div class="bar-track">
+                  <div class="bar-fill realisasi" style="height:{{ $realisasiHeight }}%"></div>
+                </div>
+              </div>
+            </div>
+            <span class="bar-label">{{ $row['petak']->kode_petak }}</span>
           </div>
-        @endif
-      @empty
-        <p style="color:var(--ink-soft);">Belum ada petak terdaftar di RPH ini.</p>
-      @endforelse
+        @empty
+          <p style="color:var(--ink-soft);">Belum ada petak terdaftar di RPH ini.</p>
+        @endforelse
+      </div>
+
+      <div class="bar-chart-legend">
+        <span class="legend-item"><i class="dot target"></i> Target</span>
+        <span class="legend-item"><i class="dot realisasi"></i> Realisasi</span>
+      </div>
     </div>
   </div>
 @endsection
+
+@push('styles')
+<style>
+  .bar-chart {
+    padding: 8px 8px 0;
+  }
+  .bar-chart-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 28px;
+    height: 240px;
+    padding-top: 28px; /* ruang untuk label angka di atas bar tertinggi */
+    overflow-x: auto;
+    overflow-y: visible;
+    border-bottom: 1px solid rgba(0,0,0,0.08);
+  }
+  .bar-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 100%;
+    flex-shrink: 0;
+    text-decoration: none;
+    color: inherit;
+  }
+  .bar-pair {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    flex: 1;
+    overflow: visible;
+  }
+  .bar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 100%;
+    justify-content: flex-end;
+    overflow: visible;
+  }
+  .bar-value {
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 4px;
+    white-space: nowrap;
+  }
+  .bar-value.target { color: #6C63FF; }
+  .bar-value.realisasi { color: #1F9254; }
+  .bar-track {
+    width: 26px;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    overflow: visible;
+  }
+  .bar-fill {
+    width: 100%;
+    border-radius: 6px 6px 0 0;
+    transition: height .3s ease;
+  }
+  .bar-fill.target { background: #8B85FF; }
+  .bar-fill.realisasi { background: #1F9254; }
+  .bar-label {
+    margin-top: 10px;
+    font-size: 12px;
+    text-align: center;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    color: var(--ink-soft);
+  }
+  .bar-group .cam {
+    width: 13px; height: 13px;
+    color: var(--ink-soft);
+  }
+
+  .bar-chart-legend {
+    display: flex;
+    gap: 16px;
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .legend-item .dot {
+    width: 10px; height: 10px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+  .legend-item .dot.target { background: #8B85FF; }
+  .legend-item .dot.realisasi { background: #1F9254; }
+</style>
+@endpush

@@ -11,6 +11,31 @@ use Illuminate\Http\Request;
 
 class TargetController extends Controller
 {
+    /**
+     * Ambil total realisasi pohon untuk sekumpulan petak pada bulan & tahun tertentu.
+     *
+     * PENTING: karena setiap baris "realisasi" sekarang menyimpan TOTAL AKUMULASI
+     * (bukan penambahan per input — lihat RealisasiController::store()), maka
+     * kita TIDAK BOLEH menjumlahkan (sum) semua baris dalam bulan tersebut,
+     * karena itu akan menghitung ganda (double count) untuk petak yang
+     * diinput lebih dari sekali dalam bulan yang sama.
+     *
+     * Yang benar: ambil HANYA versi/baris terakhir (realisasi kumulatif terbaru)
+     * per petak dalam bulan itu, baru dijumlahkan antar petak.
+     */
+    private function totalRealisasiPohon($petakIds, int $bulan, int $tahun): int
+    {
+        return Realisasi::valid()
+            ->whereIn('id_petak', $petakIds)
+            ->whereMonth('tanggal_update', $bulan)
+            ->whereYear('tanggal_update', $tahun)
+            ->get()
+            ->groupBy('id_petak')
+            // untuk tiap petak, ambil baris dengan versi_input tertinggi (paling baru / paling akumulatif)
+            ->map(fn ($rows) => $rows->sortByDesc('versi_input')->first())
+            ->sum('jumlah_pohon_realisasi');
+    }
+
     public function index(Request $request)
     {
         $tahun = (int) $request->query('tahun', now()->year);
@@ -38,10 +63,7 @@ class TargetController extends Controller
                 $realisasiPersen = null;
 
                 if ($status !== 'depan') {
-                    $realisasiPohon = Realisasi::valid()
-                        ->whereIn('id_petak', $petakIds)
-                        ->whereMonth('tanggal_update', $m)->whereYear('tanggal_update', $tahun)
-                        ->sum('jumlah_pohon_realisasi');
+                    $realisasiPohon = $this->totalRealisasiPohon($petakIds, $m, $tahun);
 
                     // persentase capaian = realisasi pohon dibagi TARGET pohon bulan itu (bukan total kapasitas)
                     $realisasiPersen = ($targetPohon && $targetPohon > 0)
@@ -68,9 +90,7 @@ class TargetController extends Controller
                 ->where('periode_bulan', $bulanBerjalan)->where('periode_tahun', $tahun)->first();
 
             $targetPohon = $target?->jumlah_target_pohon;
-            $totalRealPohon = Realisasi::valid()->whereIn('id_petak', $rph->petak->pluck('id_petak'))
-                ->whereMonth('tanggal_update', $bulanBerjalan)->whereYear('tanggal_update', $tahun)
-                ->sum('jumlah_pohon_realisasi');
+            $totalRealPohon = $this->totalRealisasiPohon($rph->petak->pluck('id_petak'), $bulanBerjalan, $tahun);
 
             return [
                 'rph' => $rph,

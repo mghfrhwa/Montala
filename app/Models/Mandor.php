@@ -13,15 +13,14 @@ class Mandor extends Model
 
     protected $table = 'mandor';
     protected $primaryKey = 'id_mandor';
-    public $timestamps = false; // hanya created_at di skema asli
+    public $timestamps = false; // migration cuma punya created_at (useCurrent), tanpa updated_at
 
     protected $fillable = [
-        'id_rph', 'nama_mandor', 'alur_kerja', 'status_aktif', 'created_at',
+        'id_rph', 'nama_mandor', 'status_aktif',
     ];
 
     protected $casts = [
         'status_aktif' => 'boolean',
-        'created_at'   => 'datetime',
     ];
 
     public function rph(): BelongsTo

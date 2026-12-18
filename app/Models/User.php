@@ -16,7 +16,7 @@ class User extends Authenticatable
     protected $primaryKey = 'id_user';
 
     protected $fillable = [
-        'nama', 'username', 'password', 'role', 'id_rph', 'status_aktif',
+        'nama', 'username', 'password', 'role', 'id_rph', 'id_bkph', 'status_aktif',
     ];
 
     protected $hidden = [
@@ -43,6 +43,11 @@ class User extends Authenticatable
         return $this->belongsTo(Rph::class, 'id_rph', 'id_rph');
     }
 
+    public function bkph(): BelongsTo
+    {
+        return $this->belongsTo(Bkph::class, 'id_bkph', 'id_bkph');
+    }
+
     public function realisasi(): HasMany
     {
         return $this->hasMany(Realisasi::class, 'id_user', 'id_user');
@@ -66,5 +71,15 @@ class User extends Authenticatable
     public function isKrph(): bool
     {
         return $this->role === 'KRPH';
+    }
+
+    public function isAsper(): bool
+    {
+        return $this->role === 'ASPER';
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === 'ADMIN';
     }
 }

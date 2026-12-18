@@ -21,7 +21,12 @@ class ProgresController extends Controller
         $perluPerbaikan = 0;
 
         $petakRows = $rph->petak->map(function ($petak) use (&$totalTargetPohon, &$totalRealPohon, &$petakSelesai, &$perluPerbaikan) {
-            $latest = $petak->realisasi->sortByDesc('tanggal_update')->first();
+            // FIX: sebelumnya sort berdasarkan 'tanggal_update' saja. Kalau ada lebih dari satu
+            // input dengan tanggal yang sama (sangat umum terjadi), urutan di antara baris yang
+            // tanggalnya sama jadi tidak pasti — bisa saja versi LAMA yang kepilih, bukan versi
+            // terbaru. 'versi_input' selalu naik sesuai urutan input dibuat, jadi ini indikator
+            // "paling baru" yang jauh lebih bisa diandalkan.
+            $latest = $petak->realisasi->sortByDesc('versi_input')->first();
             $totalTargetPohon += $petak->total_pohon ?? 0;
 
             if ($latest && $latest->status_validasi === 'Valid') {

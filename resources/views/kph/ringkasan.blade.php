@@ -37,12 +37,13 @@
   <div class="stack-full">
     <div class="panel" style="margin-bottom:0;">
       <div class="panel-head">
-        <h3>Realisasi vs target</h3>
+        <h3 id="chartPanelTitle">Realisasi vs target</h3>
         <div class="legend"><span><i class="dot" style="background:var(--tgt-green)"></i>Target</span><span><i class="dot" style="background:var(--real-yellow-bar)"></i>Realisasi</span></div>
       </div>
-      <div class="chart-box chart-box-full">
-        @foreach ($chart as $c)
-          <div class="chart-col">
+
+      <div id="chartMonthly" class="chart-box chart-box-full">
+        @foreach ($chart as $i => $c)
+          <div class="chart-col" style="cursor:pointer;" onclick="tampilkanRincianBkph({{ $i + 1 }}, '{{ $c['label'] }}')">
             <div class="bar-pair">
               <div class="bar target" style="height:{{ max($c['target'],4) }}%"><span class="bar-val t-val">{{ $c['target'] }}%</span></div>
               @if ($c['real'] === null)
@@ -55,40 +56,46 @@
           </div>
         @endforeach
       </div>
-    </div>
 
-    <div class="panel" style="margin-bottom:0;">
-      <div class="panel-head">
-        <h3>Filter progres per petak</h3>
-        <div class="legend"><span><i class="dot" style="background:#E4A377"></i>&lt;40%</span><span><i class="dot" style="background:#EDC262"></i>40–79%</span><span><i class="dot" style="background:#78BC98"></i>≥80%</span></div>
-      </div>
-      <p style="font-size:0.85rem; color:var(--ink-soft);">Buka menu <strong>Peta sebaran</strong> untuk rekap GPS, atau lihat rincian per RPH pada tabel di bawah.</p>
-      @foreach ($bkphRows as $row)
-        <div class="bkph-block">
-          <p class="bkph-title">{{ $row['bkph']->nama_bkph }}</p>
-          <div class="rph-row">
-            <div class="petak-row">
-              <span class="cell-target">Target {{ $row['target_persen'] ?? '—' }}{{ $row['target_persen'] !== null ? '%' : '' }}</span>
-              <span class="cell-real">Realisasi {{ $row['realisasi_persen'] }}%</span>
-              <span style="font-size:0.85rem; color:var(--ink-soft); align-self:center;">{{ number_format($row['realisasi_pohon'],0,',','.') }} / {{ number_format($row['target_pohon'],0,',','.') }} pohon</span>
-            </div>
-          </div>
-        </div>
-      @endforeach
-    </div>
+      <div id="chartBkph" class="chart-box chart-box-full" style="display:none;"></div>
 
-    <div class="panel" style="margin-bottom:0;">
-      <div class="panel-head"><h3>Target periode berjalan</h3><div class="legend"><span><i class="dot" style="background:var(--tgt-green)"></i>Target</span><span><i class="dot" style="background:var(--real-yellow-bar)"></i>Realisasi</span></div></div>
-      <table>
-        <tr><th>BKPH</th><th class="th-target">Target</th><th class="th-real">Realisasi</th></tr>
-        @foreach ($bkphRows as $row)
-          <tr>
-            <td>{{ $row['bkph']->nama_bkph }}</td>
-            <td><span class="cell-target">{{ $row['target_persen'] ?? '—' }}{{ $row['target_persen'] !== null ? '%' : '' }}</span></td>
-            <td><span class="cell-real">{{ $row['realisasi_persen'] }}%</span></td>
-          </tr>
-        @endforeach
-      </table>
+      <p id="kembaliBulanan" style="display:none; margin:12px 2px 0; font-size:0.85rem; color:var(--wood-600, #8A6A3B); cursor:pointer;" onclick="kembaliKeBulanan()">
+        <i class="ti ti-arrow-left" style="vertical-align:middle;"></i> Kembali ke ringkasan bulanan
+      </p>
     </div>
   </div>
+
+  <script>
+    const chartByBkph = @json($chartByBkph);
+    const judulPanelAsal = 'Realisasi vs target';
+
+    function tampilkanRincianBkph(bulanKe, labelBulan){
+      const data = chartByBkph[bulanKe] || [];
+      const box = document.getElementById('chartBkph');
+      box.innerHTML = data.map(d => {
+        const realHtml = (d.real === null)
+          ? '<div class="bar actual future" style="height:4%"><span class="bar-val a-val future-val">belum</span></div>'
+          : `<div class="bar actual" style="height:${Math.max(d.real,4)}%"><span class="bar-val a-val">${d.real}%</span></div>`;
+        return `<div class="chart-col">
+                  <div class="bar-pair">
+                    <div class="bar target" style="height:${Math.max(d.target,4)}%"><span class="bar-val t-val">${d.target}%</span></div>
+                    ${realHtml}
+                  </div>
+                  <span class="m">${d.nama_bkph}</span>
+                </div>`;
+      }).join('');
+
+      document.getElementById('chartMonthly').style.display = 'none';
+      box.style.display = 'flex';
+      document.getElementById('kembaliBulanan').style.display = 'block';
+      document.getElementById('chartPanelTitle').textContent = judulPanelAsal + ' — per BKPH, ' + labelBulan;
+    }
+
+    function kembaliKeBulanan(){
+      document.getElementById('chartBkph').style.display = 'none';
+      document.getElementById('kembaliBulanan').style.display = 'none';
+      document.getElementById('chartMonthly').style.display = 'flex';
+      document.getElementById('chartPanelTitle').textContent = judulPanelAsal;
+    }
+  </script>
 @endsection
